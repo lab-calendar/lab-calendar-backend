@@ -86,6 +86,17 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - certbot-etc:/etc/letsencrypt:ro
       - certbot-www:/var/www/certbot:ro
+    # nginx 는 기동할 때 인증서를 읽고, reload 전까지 다시 읽지 않는다. certbot 이
+    # 갱신해 둬도 파일만 새것이고 서빙되는 것은 옛것으로 남는다 (KAN-108). 그동안은
+    # 배포할 때마다 컨테이너가 새로 떠서 가려져 있었는데, 배포 간격이 인증서 수명보다
+    # 길어지면 그대로 만료된다. 6시간마다 스스로 깨워 둔다 — reload 는 무중단이고,
+    # 바뀐 것이 없으면 하는 일도 없다.
+    #
+    # certbot 쪽에서 깨우려면 그 컨테이너에 도커 소켓을 물려야 해서 쓰지 않았다.
+    # exec 를 써서 PID 1 을 nginx 로 둔다 — down 의 SIGTERM 이 바로 닿는다.
+    command: >
+      /bin/sh -c 'while :; do sleep 6h & wait $${!}; nginx -s reload; done
+      & exec nginx -g "daemon off;"'
     logging: *default-logging
     networks:
       - internal
