@@ -52,3 +52,23 @@ tasks.named('test') {
 tasks.named('jar') {
 	enabled = false
 }
+
+/*
+ * 도커 빌드에서 의존성만 먼저 받아 레이어로 굳히기 위한 작업 (KAN-110).
+ *
+ * Dockerfile 이 COPY src 를 이 작업 뒤에 두므로, 소스만 바뀐 빌드는 의존성
+ * 다운로드 레이어를 그대로 재사용한다. 그 전에는 소스 한 줄만 고쳐도 247MB 를
+ * 다시 받았고, 그러다 Maven Central 의 429 에 막히곤 했다.
+ *
+ * bootJar -x test 가 쓰는 것만 받는다 — 이미지 빌드는 테스트를 돌리지 않는다.
+ * annotationProcessor 가 빠지면 롬복을 못 받아 컴파일 단계에서 다시 네트워크를
+ * 타므로 함께 받는다.
+ */
+tasks.register('resolveDependencies') {
+	description = '이미지 빌드에 필요한 의존성을 내려받는다. 소스 없이도 돈다.'
+	doLast {
+		['compileClasspath', 'runtimeClasspath', 'annotationProcessor'].each {
+			configurations.named(it).get().resolve()
+		}
+	}
+}
