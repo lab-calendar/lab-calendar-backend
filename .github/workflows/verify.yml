@@ -33,6 +33,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # 캐시가 없으면 매 실행이 의존성 전체를 Maven Central 에서 새로 받고,
+          # 그러다 429 Too Many Requests 로 막혀 테스트도 못 돌고 죽는다 (KAN-110).
+          # 키는 build.gradle / gradle-wrapper.properties 해시다 — 의존성이 바뀌면
+          # 알아서 새로 받는다.
+          cache: gradle
       - name: H2 migration and JPA validation
         id: h2
         run: ./gradlew test bootJar --no-daemon
