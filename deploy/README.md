@@ -33,13 +33,19 @@ gunzip -c ~/mysql-backups/lab_calendar-YYYYMMDD-HHMMSS.sql.gz \
   | docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" lab_calendar'
 ```
 
-> 백업이 같은 서버 디스크에 있으므로 인스턴스 자체가 사라지면 같이 사라진다. 중요한
-> 데이터가 쌓이기 시작하면 Lightsail 자동 스냅샷(월 소액)을 켜거나 백업 파일을 밖으로 옮긴다.
+> 백업이 같은 서버 디스크에 있으므로 인스턴스 자체가 사라지면 같이 사라진다.
+> 2026-12-19 에 DB 덤프·`.env`·인증서를 한 번 통째로 밖으로 내렸다. Lightsail 자동
+> 스냅샷은 여전히 꺼져 있다 — 그날 확인해 보니 한 번도 찍힌 적이 없었다.
+>
+> `check-health.sh` 가 백업 나이와 `gzip -t` 를 매일 확인하므로, 백업이 멈추거나
+> 깨지는 것은 이제 잡힌다. 다만 **인스턴스가 통째로 사라지는 경우**는 여전히 막지
+> 못한다. 그건 스냅샷이나 외부 보관이 해야 할 일이다.
 
 ## 파일 구성
 
 - `docker-compose.yml` — mysql, backend, nginx(프론트 이미지), certbot 4개 서비스
 - `backup-mysql.sh` — 일일 DB 백업 스크립트 (cron으로 실행)
+- `check-health.sh` — 인증서·백업·디스크·컨테이너 상태 점검 (cron으로 실행, KAN-68)
 - `set-auth-passwords.sh` — 공용 비밀번호를 화면에 안 보이게 입력받아 해시만 `.env`에 저장
 - `nginx/nginx.conf` — 정적 파일 서빙 + `/api/` 리버스 프록시 + TLS. 호스트에서
   볼륨으로 마운트되므로, 이미지 재배포 없이 이 파일만 바꾸고 `docker compose up -d nginx`로 반영 가능
@@ -237,3 +243,60 @@ docker compose logs --tail=200 backend  # 최근 200줄
 운영에서는 나오지 않습니다. 바인딩 값에 참석자 이름이 섞여 나가기 때문입니다.
 개발 중에 보려면 `application-local.yml` 에서 켜세요 (`.example` 파일에 주석으로
 적어 두었습니다).
+
+### 자동 점검 (`check-health.sh`)
+
+하루 한 번 스스로 훑어서 **조용히 썩고 있는 것**을 찾습니다.
+
+```bash
+crontab -e
+# 매일 새벽 5시 — 백업(4시)이 끝난 뒤
+0 5 * * * $HOME/lab-calendar/deploy/check-health.sh >> $HOME/health-checks/health.log 2>&1
+```
+
+손으로 돌려 볼 수도 있습니다. 반드시 `deploy/` 안에서 실행하세요 — `docker compose`
+가 compose 파일을 찾아야 합니다.
+
+```bash
+cd ~/lab-calendar/deploy && ./check-health.sh
+```
+
+보는 것:
+
+| 항목 | 경고 | 심각 |
+| --- | --- | --- |
+| 인증서 남은 일수 (**서빙 중인 것** 기준) | 25일 미만 | 10일 미만 |
+| 서빙 중인 인증서 vs 디스크의 인증서 | — | 다르면 |
+| 최신 백업 나이 | 30시간 초과 | 50시간 초과 |
+| 최신 백업 크기 | 직전의 절반 미만 | — |
+| 최신 백업 `gzip -t` | — | 실패하면 |
+| 디스크 사용률 | 70% 초과 | 85% 초과 |
+| 컨테이너 상태·헬스체크 | — | running/healthy 가 아니면 |
+
+**인증서를 두 번 읽는 이유**가 핵심입니다. KAN-108 때 디스크의 파일은 멀쩡한
+새것이었고, nginx 가 기동 때 읽은 옛것을 계속 서빙하고 있었습니다. 파일만 봤다면
+그때도 "정상" 이라고 답했을 겁니다. 둘을 대조해야 그 틈이 보입니다.
+
+종료 코드는 `0` 정상, `1` 경고, `2` 심각입니다.
+
+#### 결과를 어디서 보나
+
+알림 경로가 아직 없어서, **로그인할 때 눈에 띄게** 해 두었습니다. SSH 로 들어오면
+접속 메시지에 마지막 점검 결과가 보입니다 (`/etc/motd.d/50-lab-calendar`).
+
+```bash
+cat ~/health-checks/status.txt   # 마지막 결과만
+tail -50 ~/health-checks/health.log   # 이력
+```
+
+#### 알림 붙이기
+
+`ALERT_WEBHOOK_URL` 환경변수만 주면 Slack·Discord 형식으로 POST 합니다.
+
+```bash
+# crontab 에서
+0 5 * * * ALERT_WEBHOOK_URL='https://hooks.slack.com/...' $HOME/lab-calendar/deploy/check-health.sh >> ...
+```
+
+**정상일 때는 보내지 않습니다.** 매일 "정상" 이 오면 사람은 곧 읽지 않게 되고,
+그러면 안 보는 것과 같아집니다. 이 스크립트를 만든 이유가 바로 그 상태였습니다.

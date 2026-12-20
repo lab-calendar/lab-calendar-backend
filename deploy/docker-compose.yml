@@ -32,6 +32,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+    # 나머지 셋은 쓰는데 여기만 빠져 있었다 (KAN-68). 도커 기본값은 무제한이라,
+    # mysql 이 경고를 쏟기 시작하면 아무도 모르는 사이 디스크를 채운다. 2GB 짜리
+    # 인스턴스에서 디스크가 차면 DB 가 먼저 쓰기를 멈춘다.
+    logging: *default-logging
     networks:
       - internal
 
