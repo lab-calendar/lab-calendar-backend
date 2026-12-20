@@ -22,9 +22,25 @@ RDS의 자동 백업이 없으므로 매일 `mysqldump`를 떠서 서버의 `~/m
 
 ```bash
 crontab -e
-# 매일 새벽 4시
+# 13:00 KST (호스트가 UTC 라 04:00 UTC 다 — 아래 주의 참고)
 0 4 * * * $HOME/lab-calendar/deploy/backup-mysql.sh >> $HOME/mysql-backups/backup.log 2>&1
 ```
+
+> **주의 — cron 은 UTC 로 돈다.** 호스트 타임존이 `UTC` 라서 `0 4` 는 새벽 4시가
+> 아니라 **13:00 KST**, 한창 일하는 시간이다. 오랫동안 이 줄에 "매일 새벽 4시" 라고
+> 적혀 있었고 아무도 몰랐다 (2026-12-20 에 백업 파일 타임스탬프를 보고 알았다).
+>
+> `mysqldump --single-transaction` 은 InnoDB 를 잠그지 않으므로 기능상 문제는 없어
+> 시각은 그대로 두었다. 다만 **새 cron 을 넣을 때는 KST 에서 9시간을 빼서** 적어야
+> 한다. 04:00 KST 로 돌리고 싶으면 `0 19` 다.
+>
+> 확인하는 법:
+>
+> ```bash
+> date                                    # 호스트 시각 (UTC)
+> TZ=Asia/Seoul date                      # 같은 순간을 KST 로
+> ls -l --time-style=full-iso ~/mysql-backups/   # 실제로 언제 찍혔는지
+> ```
 
 복원:
 
@@ -250,8 +266,8 @@ docker compose logs --tail=200 backend  # 최근 200줄
 
 ```bash
 crontab -e
-# 매일 새벽 5시 — 백업(4시)이 끝난 뒤
-0 5 * * * $HOME/lab-calendar/deploy/check-health.sh >> $HOME/health-checks/health.log 2>&1
+# 05:00 KST — UTC 로 적는다 (위 "cron 은 UTC 로 돈다" 참고)
+0 20 * * * $HOME/lab-calendar/deploy/check-health.sh >> $HOME/health-checks/health.log 2>&1
 ```
 
 손으로 돌려 볼 수도 있습니다. 반드시 `deploy/` 안에서 실행하세요 — `docker compose`
@@ -295,7 +311,7 @@ tail -50 ~/health-checks/health.log   # 이력
 
 ```bash
 # crontab 에서
-0 5 * * * ALERT_WEBHOOK_URL='https://hooks.slack.com/...' $HOME/lab-calendar/deploy/check-health.sh >> ...
+0 20 * * * ALERT_WEBHOOK_URL='https://hooks.slack.com/...' $HOME/lab-calendar/deploy/check-health.sh >> ...
 ```
 
 **정상일 때는 보내지 않습니다.** 매일 "정상" 이 오면 사람은 곧 읽지 않게 되고,
